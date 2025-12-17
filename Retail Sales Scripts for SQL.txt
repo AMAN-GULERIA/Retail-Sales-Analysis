@@ -1,0 +1,114 @@
+Create DATABASE retailsales;
+USE retailsales;
+
+CREATE INDEX idx_orders_date ON orders(order_date(15));
+CREATE INDEX idx_order_items_product ON order_items(product_id);
+
+SELECT 'orders' AS table_name, COUNT(*) FROM orders
+UNION ALL SELECT 'order_items', COUNT(*) FROM order_items
+UNION ALL SELECT 'customers', COUNT(*) FROM customers
+UNION ALL SELECT 'products', COUNT(*) FROM products
+UNION ALL SELECT 'stocks', COUNT(*) FROM stocks;
+
+
+SELECT COUNT(*) AS missing_orders
+FROM order_items oi
+LEFT JOIN orders o ON oi.order_id = o.order_id
+WHERE o.order_id IS NULL;
+
+
+Store-wise and Region-wise sales analysis
+
+SELECT 
+    s.store_id,
+    s.store_name,
+    s.city AS region,
+    ROUND(SUM(oi.quantity * oi.list_price * (1 - CAST(REPLACE(oi.discount, '%', '') AS DECIMAL)/100)), 2) AS total_sales,
+    COUNT(DISTINCT o.order_id) AS total_orders,
+    SUM(oi.quantity) AS total_quantity
+FROM orders o
+JOIN order_items oi ON o.order_id = oi.order_id
+JOIN stores s ON o.store_id = s.store_id
+WHERE o.order_status = 4   -- Assuming 4 = completed orders
+GROUP BY s.store_id, s.store_name, s.city
+ORDER BY total_sales DESC;
+
+Product-wise sales and inventory trends
+
+SELECT 
+    COALESCE(p.product_id, oi.product_id, s.product_id) AS product_id,
+    COALESCE(p.product_name, CONCAT('Product ', oi.product_id)) AS product_name,
+    ROUND(SUM(oi.quantity), 0) AS total_units_sold,
+    ROUND(SUM(oi.quantity * oi.list_price), 2) AS total_sales_value,
+    ROUND(AVG(oi.list_price), 2) AS avg_unit_price,
+    SUM(s.quantity) AS total_inventory
+FROM 
+    order_items oi
+LEFT JOIN 
+    products p ON TRIM(p.product_id) = TRIM(oi.product_id)
+LEFT JOIN 
+    stocks s ON TRIM(s.product_id) = TRIM(oi.product_id)
+GROUP BY 
+    COALESCE(p.product_id, oi.product_id, s.product_id),
+    COALESCE(p.product_name, CONCAT('Product ', oi.product_id))
+ORDER BY 
+    total_sales_value DESC;
+
+
+Staff performance reports
+
+SELECT 
+    s.staff_id,
+    CONCAT(s.first_name, ' ', s.last_name) AS staff_name,
+    COUNT(DISTINCT o.order_id) AS total_orders_handled,
+    ROUND(SUM(oi.quantity * oi.list_price * (1 - (REPLACE(oi.discount, '%', '') / 100))), 2) AS total_sales_value,
+    ROUND(SUM(oi.quantity), 0) AS total_units_sold,
+    ROUND(AVG(oi.list_price), 2) AS avg_unit_price
+FROM 
+    staffs s
+LEFT JOIN 
+    orders o ON s.staff_id = o.staff_id
+LEFT JOIN 
+    order_items oi ON o.order_id = oi.order_id
+GROUP BY 
+    s.staff_id, staff_name
+ORDER BY 
+    total_sales_value DESC;
+    
+
+ Customer orders and order frequency
+
+SELECT 
+    c.customer_id,
+    CONCAT(c.first_name, ' ', c.last_name) AS customer_name,
+    COUNT(DISTINCT o.order_id) AS total_orders,
+    ROUND(SUM(oi.quantity * oi.list_price * (1 - (REPLACE(oi.discount, '%', '') / 100))), 2) AS total_spent,
+    ROUND(SUM(oi.quantity), 0) AS total_items_purchased,
+    ROUND(
+        SUM(oi.quantity * oi.list_price * (1 - (REPLACE(oi.discount, '%', '') / 100))) / COUNT(DISTINCT o.order_id),
+        2
+    ) AS avg_order_value
+FROM 
+    customers c
+LEFT JOIN 
+    orders o ON c.customer_id = o.customer_id
+LEFT JOIN 
+    order_items oi ON o.order_id = oi.order_id
+GROUP BY 
+    c.customer_id, customer_name
+ORDER BY 
+    total_spent DESC;
+    
+
+Revenue and discount analysis
+
+SELECT
+    COUNT(DISTINCT o.order_id) AS total_orders,
+    ROUND(SUM(oi.quantity * oi.list_price), 2) AS gross_revenue,
+    ROUND(SUM(oi.quantity * oi.list_price * (REPLACE(oi.discount, '%', '') / 100)), 2) AS total_discount_amount,
+    ROUND(SUM(oi.quantity * oi.list_price * (1 - (REPLACE(oi.discount, '%', '') / 100))), 2) AS net_revenue,
+    ROUND(AVG(REPLACE(oi.discount, '%', '') + 0), 2) AS avg_discount_percent
+FROM 
+    orders o
+JOIN 
+    order_items oi ON o.order_id = oi.order_id;
